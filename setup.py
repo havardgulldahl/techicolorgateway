@@ -11,7 +11,7 @@ README = (HERE / "README.md").read_text()
 # This call to setup() does all the work
 setup(
     name="pytechnicolor",
-    version="1.2",
+    version="2.0.0a0+hg",
     description="Technicolor Gateway library",
     long_description=README,
     long_description_content_type="text/markdown",
@@ -23,8 +23,9 @@ setup(
         "License :: OSI Approved :: MIT License",
         "Programming Language :: Python :: 3",
         "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
     ],
     packages=["technicolorgateway"],
     include_package_data=True,
-    install_requires=["six", "html2text", "robobrowser", "Werkzeug==3.1.9"],
+    install_requires=["html2text", "requests", "beautifulsoup4", "lxml", "macaddress"],
 )

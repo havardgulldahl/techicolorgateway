@@ -11,13 +11,12 @@ py==1.11.0
 pyparsing==3.1.2
 pytest==9.0.3
 requests==2.33.0
-robobrowser==0.5.3
 six==1.16.0
 soupsieve==4.0
 toml==0.10.2
 urllib3==2.8.0
-Werkzeug==3.1.9
 lxml==6.1.0
 
 setuptools~=71.1.0
 responses~=0.25.0
+macaddress

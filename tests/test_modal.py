@@ -1,4 +1,7 @@
+import ipaddress
 from datetime import datetime, timedelta
+
+import macaddress
 from technicolorgateway.modal import (
     get_broadband_modal,
     get_device_modal,
@@ -126,7 +129,7 @@ class TestModal:
         assert modal_dict.uptime == timedelta(days=19, seconds=22388)
         assert modal_dict.firmware_version == "19.5.1062-4581003"
         assert modal_dict.hardware_version == "GCNT-X"
-        assert modal_dict.mac_address == "AA:BB:CC:45:18:0E"
+        assert modal_dict.mac_address == macaddress.MAC("AA:BB:CC:45:18:0E")
         assert modal_dict.memory_usage == 0.86
         assert modal_dict.cpu_usage == 0.02
         assert modal_dict.reboot_cause == "Power"
@@ -142,8 +145,8 @@ class TestModal:
         assert isinstance(modal_dict, DiagnosticsConnection)
         assert modal_dict.wan_enable == "Interface Enabled"
         assert modal_dict.wan_available == "Link Up"
-        assert modal_dict.ip_version_4_address == "82.133.131.13"
-        assert modal_dict.ip_version_6_address == "No Address Assigned"
+        assert modal_dict.ip_version_4_address == ipaddress.IPv4Address("82.133.131.13")
+        assert modal_dict.ip_version_6_address is None
         assert modal_dict.next_hop_ping == True
         assert modal_dict.first_dns_server_ping == True
         assert modal_dict.second_dns_server_ping == True
@@ -160,7 +163,7 @@ class TestModal:
         device = devices[0]
         assert device.host_name == "Device1"
         assert device.dhcp_vendor_class == "udhcp 0.9.8"
-        assert device.dhcp_lease_ip == "192.168.1.10"
+        assert device.dhcp_lease_ip == ipaddress.IPv4Address("192.168.1.10")
         assert device.l3_interface == "br-lan"
         assert device.connected_time == datetime.fromtimestamp(1721497366)
         assert device.state == "1"
@@ -178,17 +181,17 @@ class TestModal:
         assert device.delete == "0"
         assert device.radio == None
         assert device.friendly_name == "Device1"
-        assert device.ip_address == "192.168.1.10"
+        assert device.ip_address == ipaddress.IPv4Address("192.168.1.10")
         assert device.pkts_sent == 0
         assert device.firewall_zone == "LAN"
         assert device.pkts_received == 0
-        assert device.mac_address == "XX:XX:XX:XX:XX:XX"
+        assert device.mac_address == macaddress.MAC("02:00:00:00:00:01")
         assert device.l2_interface == "eth0"
         assert device.lease_type == "Static"
         assert device.product_class == None
         assert device.paramindex == "2"
         assert device.host_type == None
-        assert device.ipv4 == "192.168.1.10"
+        assert device.ipv4 == ipaddress.IPv4Address("192.168.1.10")
         assert device.lease_time_remaining == 2110
         assert device.interface_tag == "ethernet"
         assert device.is_ethernet == True
@@ -199,7 +202,7 @@ class TestModal:
         device2 = devices[4]
         assert device2.host_name == "Device8"
         assert device2.dhcp_vendor_class == None
-        assert device2.dhcp_lease_ip == "192.168.1.222"
+        assert device2.dhcp_lease_ip == ipaddress.IPv4Address("192.168.1.222")
         assert device2.l3_interface == "br-lan"
         assert device2.connected_time == datetime.fromtimestamp(1722901121)
         assert device2.state == "1"
@@ -217,17 +220,17 @@ class TestModal:
         assert device2.delete == "0"
         assert device2.radio == "radio_5G"
         assert device2.friendly_name == "Device9"
-        assert device2.ip_address == "192.168.1.222"
+        assert device2.ip_address == ipaddress.IPv4Address("192.168.1.222")
         assert device2.pkts_sent == 0
         assert device2.firewall_zone == "LAN"
         assert device2.pkts_received == 0
-        assert device2.mac_address == "XX:XX:XX:XX:XX:XX"
+        assert device2.mac_address == macaddress.MAC("02:00:00:00:00:05")
         assert device2.l2_interface == "wds1_2_2.10"
         assert device2.lease_type == "DHCP"
         assert device2.product_class == None
         assert device2.paramindex == "11"
         assert device2.host_type == None
-        assert device2.ipv4 == "192.168.1.222"
+        assert device2.ipv4 == ipaddress.IPv4Address("192.168.1.222")
         assert device2.lease_time_remaining == 2145
         assert device2.interface_tag == "wifi5"
         assert device2.is_ethernet == False

@@ -49,6 +49,10 @@ class NetworkDevice:
     is_5ghz: bool = False
     is_24ghz: bool = False
     is_satellite: bool = False
+    is_6ghz: bool = False
+    backhaul_type: str | None = None
+    device_connected_to_gw_eth: bool | None = None
+    signal_strength: int | None = None
 
     @classmethod
     def from_dict(cls, data: dict, interface_tag: str) -> "NetworkDevice":
@@ -103,7 +107,7 @@ class NetworkDevice:
             mac_address=macaddress.MAC(data["MACAddress"]),
             l2_interface=data["L2Interface"],
             lease_type=data["LeaseType"],
-            product_class=data["ProductClass"] or None,
+            product_class=data.get("ProductClass") or None,
             paramindex=data["paramindex"],
             host_type=data["HostType"] or None,
             lease_time_remaining=int(data["LeaseTimeRemaining"]),
@@ -113,6 +117,14 @@ class NetworkDevice:
             is_5ghz="wifi5" in interface_tag,
             is_24ghz="wifi2" in interface_tag,
             is_satellite="cpewan-id" in data["DhcpTag"],
+            is_6ghz="wifi6" in interface_tag,
+            backhaul_type=data.get("BackhaulType") or None,
+            device_connected_to_gw_eth=_flag(data.get("DeviceConnectedToGWEth")),
+            signal_strength=(
+                int(data["signalStrength"])
+                if data.get("signalStrength", "").lstrip("-").isdigit()
+                else None
+            ),
         )
 
 
@@ -189,7 +201,9 @@ class SystemInfo:
             uptime=cls.parse_time_string(uptime_str),
             firmware_version=data.get("Firmware Version"),
             hardware_version=data.get("Hardware Version"),
-            mac_address=macaddress.MAC(data.get("MAC Address")),
+            mac_address=(
+                macaddress.MAC(data["MAC Address"]) if data.get("MAC Address") else None
+            ),
             memory_usage=cls.parse_percent(data.get("Memory Usage")),
             cpu_usage=cls.parse_percent(data.get("CPU Usage")),
             reboot_cause=data.get("Reboot Cause"),
@@ -205,6 +219,9 @@ class DiagnosticsConnection:
     next_hop_ping: bool | None
     first_dns_server_ping: bool | None
     second_dns_server_ping: bool | None
+    next_hop_ping_ipv6: bool | None = None
+    first_dns_server_ping_ipv6: bool | None = None
+    second_dns_server_ping_ipv6: bool | None = None
 
     @staticmethod
     def parse_ping(ping_string: str | None) -> bool | None:
@@ -221,15 +238,246 @@ class DiagnosticsConnection:
         _ipv4 = data.get("IP Version 4 Address")
         _ipv6 = data.get("IP Version 6 Address")
         return cls(
-            wan_enable=data.get("WAN Enable"),
-            wan_available=data.get("WAN Available"),
+            wan_enable=data.get("WAN Enable", data.get("WAN Operational State")),
+            wan_available=data.get("WAN Available", data.get("WAN Config Available")),
             ip_version_4_address=(
-                ipaddress.IPv4Address(_ipv4) if _ipv4 != "No Address Assigned" else None
+                ipaddress.IPv4Address(_ipv4)
+                if _ipv4 and _ipv4 != "No Address Assigned"
+                else None
             ),
             ip_version_6_address=(
-                ipaddress.IPv4Address(_ipv6) if _ipv6 != "No Address Assigned" else None
+                ipaddress.IPv6Address(_ipv6)
+                if _ipv6 and _ipv6 != "No Address Assigned"
+                else None
             ),
             next_hop_ping=cls.parse_ping(data.get("Next Hop Ping")),
             first_dns_server_ping=cls.parse_ping(data.get("First DNS Server Ping")),
             second_dns_server_ping=cls.parse_ping(data.get("Second DNS Server Ping")),
+            next_hop_ping_ipv6=cls.parse_ping(data.get("Next Hop Ping IPV6")),
+            first_dns_server_ping_ipv6=cls.parse_ping(
+                data.get("First DNS Server IPV6 Ping")
+            ),
+            second_dns_server_ping_ipv6=cls.parse_ping(
+                data.get("Second DNS Server IPV6 Ping")
+            ),
+        )
+
+
+def _flag(value: str | None) -> bool | None:
+    """Router flags are "0"/"1" strings."""
+    if value is None or value == "":
+        return None
+    return value in ("1", "true", "True")
+
+
+def _ip(cls, value: str | None):
+    return cls(value) if value else None
+
+
+@dataclass
+class InternetStatus:
+    status: str | None
+    ipv4_address: ipaddress.IPv4Address | None
+    gateway: ipaddress.IPv4Address | None
+    dns_servers: list[ipaddress.IPv4Address]
+    ipv6_address: ipaddress.IPv6Address | None
+    ipv6_prefix: str | None
+    ipv6_dns: list[ipaddress.IPv6Address]
+    lease_obtained: datetime | None
+    lease_expires: datetime | None
+
+    @staticmethod
+    def _dt(value: str | None) -> datetime | None:
+        try:
+            return datetime.strptime(value, "%Y-%m-%d %H:%M:%S") if value else None
+        except ValueError:
+            return None
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "InternetStatus":
+        """Create from the ``settings`` part of a parsed modal."""
+
+        def addrs(addr_cls, value):
+            return [addr_cls(a) for a in (value or "").split(",") if a.strip()]
+
+        return cls(
+            status=data.get("Status"),
+            ipv4_address=_ip(ipaddress.IPv4Address, data.get("IPv4 address")),
+            gateway=_ip(ipaddress.IPv4Address, data.get("Gateway")),
+            dns_servers=addrs(ipaddress.IPv4Address, data.get("DNS Servers")),
+            ipv6_address=_ip(ipaddress.IPv6Address, data.get("IPv6 address")),
+            ipv6_prefix=data.get("IPv6 Prefix"),
+            ipv6_dns=addrs(ipaddress.IPv6Address, data.get("IPv6 DNS")),
+            lease_obtained=cls._dt(data.get("Lease obtained")),
+            lease_expires=cls._dt(data.get("Lease expires")),
+        )
+
+
+@dataclass
+class LanSettings:
+    ipv4_address: ipaddress.IPv4Address | None
+    subnet_mask: str | None
+    ipv6_state: str | None
+    dhcp_state: str | None
+    dhcp_start: ipaddress.IPv4Address | None
+    dhcp_end: ipaddress.IPv4Address | None
+    lease_time: str | None
+
+    @classmethod
+    def from_fields(cls, f: dict) -> "LanSettings":
+        """Create from the ``fields`` part of a parsed modal."""
+        return cls(
+            ipv4_address=_ip(ipaddress.IPv4Address, f.get("localdevIP")),
+            subnet_mask=f.get("localdevmask"),
+            ipv6_state=f.get("dhcpv6State"),
+            dhcp_state=f.get("dhcpv4State"),
+            dhcp_start=_ip(ipaddress.IPv4Address, f.get("dhcpStartAddresslan")),
+            dhcp_end=_ip(ipaddress.IPv4Address, f.get("dhcpEndAddresslan")),
+            lease_time=f.get("leaseTimelan"),
+        )
+
+
+@dataclass
+class FirewallSettings:
+    level: str | None
+    answer_ipv4_ping: bool | None
+    answer_ipv6_ping: bool | None
+    outgoing_policy: str | None
+    incoming_policy: str | None
+
+    @classmethod
+    def from_fields(cls, f: dict) -> "FirewallSettings":
+        return cls(
+            level=f.get("fw_level"),
+            answer_ipv4_ping=_flag(f.get("fwv4_ping")),
+            answer_ipv6_ping=_flag(f.get("fwv6_ping")),
+            outgoing_policy=f.get("fw_outgoing_policy"),
+            incoming_policy=f.get("fw_incoming_policy"),
+        )
+
+
+@dataclass
+class WirelessSettings:
+    split_ssid: bool | None
+    enabled: bool | None
+    ssid: str | None
+    broadcast_ssid: bool | None
+    security_mode: str | None
+    password: str | None
+    acl_mode: str | None
+
+    @classmethod
+    def from_fields(cls, f: dict) -> "WirelessSettings":
+        return cls(
+            split_ssid=_flag(f.get("split_ssid")),
+            enabled=_flag(f.get("ap_enabledcred0")),
+            ssid=f.get("ssidcred0"),
+            broadcast_ssid=_flag(f.get("ap_broadcast_ssidcred0")),
+            security_mode=f.get("securitycred0"),
+            password=f.get("wpa_pskcred0"),
+            acl_mode=f.get("acl_modecred0"),
+        )
+
+
+@dataclass
+class WanServices:
+    upnp_enabled: bool | None
+    natpmp_enabled: bool | None
+    secure_mode: bool | None
+    igd_version: str | None
+
+    @classmethod
+    def from_fields(cls, f: dict) -> "WanServices":
+        return cls(
+            upnp_enabled=_flag(f.get("upnp_status")),
+            natpmp_enabled=_flag(f.get("upnp_natpmp")),
+            secure_mode=_flag(f.get("upnp_secure_mode")),
+            igd_version=f.get("upnp_igd_version"),
+        )
+
+
+@dataclass
+class DmzSettings:
+    enabled: bool | None
+    destination: str | None
+
+    @classmethod
+    def from_fields(cls, f: dict) -> "DmzSettings":
+        return cls(enabled=_flag(f.get("DMZ_enabled")), destination=f.get("DMZ_flag"))
+
+
+@dataclass
+class ParentalSettings:
+    enabled: bool | None
+
+    @classmethod
+    def from_fields(cls, f: dict) -> "ParentalSettings":
+        return cls(enabled=_flag(f.get("sitesEnabled")))
+
+
+@dataclass
+class RelaySettings:
+    enabled: bool | None
+    server_ip: str | None
+    local_ip: str | None
+    interface: str | None
+
+    @classmethod
+    def from_fields(cls, f: dict) -> "RelaySettings":
+        return cls(
+            enabled=_flag(f.get("uciRelayStatus")),
+            server_ip=f.get("uciRelayServerIp") or None,
+            local_ip=f.get("uciRelayLocalIp") or None,
+            interface=f.get("uciRelayInterface"),
+        )
+
+
+@dataclass
+class L2tpIpsecServerSettings:
+    enabled: bool | None
+    pre_shared_key: str | None
+    local_ip: str | None
+    remote_ip_start: str | None
+    remote_ip_end: str | None
+    proxy_arp: bool | None
+
+    @classmethod
+    def from_fields(cls, f: dict) -> "L2tpIpsecServerSettings":
+        return cls(
+            enabled=_flag(f.get("vpnserver_enable")),
+            pre_shared_key=f.get("ipsec_psk"),
+            local_ip=f.get("local_ip"),
+            remote_ip_start=f.get("remote_ip_start"),
+            remote_ip_end=f.get("remote_ip_end"),
+            proxy_arp=_flag(f.get("proxyarp")),
+        )
+
+
+@dataclass
+class NetworkPort:
+    name: str
+    connected: bool
+    speed: str | None
+    rx_bytes: str
+    tx_bytes: str
+    rx_packets: int
+    tx_packets: int
+    rx_errors: int
+    tx_errors: int
+
+    @classmethod
+    def from_cells(cls, cells: dict) -> "NetworkPort":
+        """Create from a ``{column title: text}`` mapping of one table row."""
+        status = cells.get("Connected Status", "")
+        speed = re.search(r"\d+(?:\.\d+)?\s*[GMK]bps", status)
+        return cls(
+            name=cells["Interface"],
+            connected=status.strip().lower().startswith("connected"),
+            speed=speed.group(0) if speed else None,
+            rx_bytes=cells.get("Rx Bytes", ""),
+            tx_bytes=cells.get("Tx Bytes", ""),
+            rx_packets=int(cells.get("Rx Packets") or 0),
+            tx_packets=int(cells.get("Tx Packets") or 0),
+            rx_errors=int(cells.get("Rx Errors") or 0),
+            tx_errors=int(cells.get("Tx Errors") or 0),
         )

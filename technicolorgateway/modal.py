@@ -1,7 +1,7 @@
 import json
 import logging
 import re
-from .datamodels import DiagnosticsConnection, NetworkDevice, SystemInfo
+from .datamodels import DiagnosticsConnection, NetworkDevice, NetworkPort, SystemInfo
 
 
 import html2text
@@ -33,8 +33,16 @@ def get_broadband_modal(content):
     try:
         return regex_broadband_modal.search(body).groupdict()
     except AttributeError:
+        pass
+    # Newer firmware on ethernet WAN shows Status/Speed instead of DSL rates
+    result = {"us": None, "ds": None, "uploaded": None, "downloaded": None}
+    settings = get_modal_settings(content)["settings"]
+    if "Status" in settings:
+        result["status"] = settings["Status"]
+        result["speed"] = settings.get("Speed")
+    else:
         _LOGGER.error("Could not parse broadband modal")
-        return {"us": None, "ds": None, "uploaded": None, "downloaded": None}
+    return result
 
 
 def get_device_modal(content):
@@ -89,7 +97,7 @@ def get_network_devices(content):
     soup = BeautifulSoup(content, "html.parser")
 
     # Find the script tag containing our data
-    script = soup.find("script", text=re.compile("var ethernet_data"))
+    script = soup.find("script", string=re.compile("var ethernet_data"))
 
     if not script:
         raise ValueError("Could not find the required script tag in the HTML")
@@ -100,6 +108,7 @@ def get_network_devices(content):
         "ethernet_data",
         "wifi2_data",
         "wifi5_data",
+        "wifi6_data",
         "guest_wifi2_data",
         "guest_wifi5_data",
     ]:
@@ -114,6 +123,7 @@ def get_network_devices(content):
         (js_vars.get("ethernet_data", []), "ethernet"),
         (js_vars.get("wifi2_data", []), "wifi2"),
         (js_vars.get("wifi5_data", []), "wifi5"),
+        (js_vars.get("wifi6_data", []), "wifi6"),
         (js_vars.get("guest_wifi2_data", []), "guest_wifi2"),
         (js_vars.get("guest_wifi5_data", []), "guest_wifi5"),
     ]
@@ -151,3 +161,52 @@ def get_diagnostics_connection_modal(content: str) -> DiagnosticsConnection:
             diagnostics_info[key] = value
 
     return DiagnosticsConnection.from_dict(diagnostics_info)
+
+
+def get_modal_settings(content: str) -> dict:
+    """Generic parser for the router's ``*-modal.lp`` pages.
+
+    Returns ``{"settings": {label: value}, "fields": {form_field_name: value}}``.
+    ``settings`` is keyed on the visible label, ``fields`` on the form input
+    name (the key needed when writing a setting back). Password inputs are
+    returned with their actual value.
+    """
+    soup = BeautifulSoup(content, "html.parser")
+    settings = {}
+    fields = {}
+    for group in soup.select("div.control-group"):
+        label = group.select_one("label.control-label")
+        if not label:
+            continue
+        key = label.text.strip()
+        value = None
+        for el in group.select("span.simple-desc, input, select"):
+            if el.name == "select":
+                option = el.find("option", selected=True)
+                value = option.get("value", option.text).strip() if option else None
+                if el.get("name"):
+                    fields[el["name"]] = value
+            elif el.name == "input":
+                if el.get("type") == "checkbox" or not el.get("name"):
+                    continue
+                value = el.get("value", "")
+                fields[el["name"]] = value
+            elif value is None:
+                value = el.text.strip()
+        if key and value is not None:
+            settings[key] = value
+    return {"settings": settings, "fields": fields}
+
+
+def get_diagnostics_network_modal(content: str) -> list[NetworkPort]:
+    """Parse the per-port statistics table of diagnostics-network-modal."""
+    soup = BeautifulSoup(content, "html.parser")
+    ports = []
+    for row in soup.select("tbody tr"):
+        cells = {
+            td["data-title"]: td.get_text(" ", strip=True)
+            for td in row.find_all("td", attrs={"data-title": True})
+        }
+        if "Interface" in cells:
+            ports.append(NetworkPort.from_cells(cells))
+    return ports

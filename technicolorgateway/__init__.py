@@ -4,20 +4,34 @@ import logging
 import traceback
 from urllib.parse import urlencode
 
-from robobrowser import RoboBrowser
+import requests
+from bs4 import BeautifulSoup
 
 from technicolorgateway import mysrp as srp
+from technicolorgateway.datamodels import (
+    DmzSettings,
+    FirewallSettings,
+    InternetStatus,
+    L2tpIpsecServerSettings,
+    LanSettings,
+    ParentalSettings,
+    RelaySettings,
+    WanServices,
+    WirelessSettings,
+)
 from technicolorgateway.modal import (
     get_device_modal,
     get_broadband_modal,
     get_system_info_modal,
     get_diagnostics_connection_modal,
     get_network_devices,
+    get_modal_settings,
+    get_diagnostics_network_modal,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
-__version__ = "1.2"
+__version__ = "2.0.0a0+hg"
 
 USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (XHTML, like Gecko) Version/17.6 Safari/605.1.15"
 
@@ -30,23 +44,34 @@ class TechnicolorGateway:
         self._user = user
         self._password = password
         self._csrf_token = None
-        self._br = RoboBrowser(
-            history=True, parser="html.parser", user_agent=USER_AGENT
+        self._session = self._new_session()
+
+    def _new_session(self) -> requests.Session:
+        session = requests.Session()
+        session.headers.update(
+            {
+                "User-Agent": USER_AGENT,
+                "Referer": self._uri,
+                "X-Requested-With": "XMLHttpRequest",
+            }
         )
-        self._br.session.headers.update(
-            {"Referer": self._uri, "X-Requested-With": "XMLHttpRequest"}
-        )
+        return session
+
+    def _get(self, path: str) -> str:
+        """GET a path (or absolute URL) and return the decoded body."""
+        url = path if path.startswith("http") else f"{self._uri}{path}"
+        return self._session.get(url).content.decode()
 
     def srp6authenticate(self):
 
-        self._br.open(self._uri)
-        _LOGGER.debug(f"Conn status: {self._br.response.status_code}")
-        if self._br.response.status_code == 503:
+        response = self._session.get(self._uri)
+        _LOGGER.debug(f"Conn status: {response.status_code}")
+        if response.status_code == 503:
             _LOGGER.error("Router returned HTTP status 503")
             # TODO: handle or raise?
             raise Exception("Router is not accepting connections")
-        token_tag = self._br.find(
-            lambda tag: tag.has_attr("name") and tag["name"] == "CSRFtoken"
+        token_tag = BeautifulSoup(response.text, "html.parser").find(
+            "meta", attrs={"name": "CSRFtoken"}
         )
         try:
             token = token_tag["content"]
@@ -62,19 +87,22 @@ class TechnicolorGateway:
         uname, A = usr.start_authentication()
         _LOGGER.debug('A value %s', binascii.hexlify(A))
 
-        self._br.open(f'{self._uri}/authenticate', method='post',
-                      data=urlencode({'CSRFtoken': token,
-                                      'I': uname, 'A': binascii.hexlify(A)}))
-        _LOGGER.debug("br.response %s", self._br.response)
-        j = json.decoder.JSONDecoder().decode(self._br.parsed.decode())
+        response = self._session.post(
+            f"{self._uri}/authenticate",
+            data=urlencode({"CSRFtoken": token, "I": uname, "A": binascii.hexlify(A)}),
+        )
+        _LOGGER.debug("response %s", response)
+        j = response.json()
         _LOGGER.debug("Challenge received: %s", j)
 
         M = usr.process_challenge(binascii.unhexlify(j['s']), binascii.unhexlify(j['B']))
         _LOGGER.debug("M value %s", binascii.hexlify(M))
-        self._br.open(f'{self._uri}/authenticate', method='post',
-                      data=urlencode({'CSRFtoken': token, 'M': binascii.hexlify(M)}))
-        _LOGGER.debug("br.response %s", self._br.response)
-        j = json.decoder.JSONDecoder().decode(self._br.parsed.decode())
+        response = self._session.post(
+            f"{self._uri}/authenticate",
+            data=urlencode({"CSRFtoken": token, "M": binascii.hexlify(M)}),
+        )
+        _LOGGER.debug("response %s", response)
+        j = response.json()
         _LOGGER.debug("Got response %s", j)
 
         if 'error' in j:
@@ -94,10 +122,11 @@ class TechnicolorGateway:
         except Exception as exception:
             _LOGGER.error("Authentication failed. Exception: %s", exception)
             _LOGGER.info("trying to simple authenticate")
-            self._br.open(f'{self._uri}', method='POST',
-                          data={"username": self._user, "password": self._password})
-            _LOGGER.debug("simple: br.response %s", self._br.response)
-            if self._br.response.status_code == 200:
+            response = self._session.post(
+                self._uri, data={"username": self._user, "password": self._password}
+            )
+            _LOGGER.debug("simple: response %s", response)
+            if response.status_code == 200:
                 _LOGGER.info("simple authenticate success")
                 return True
             traceback.print_exc()
@@ -113,24 +142,18 @@ class TechnicolorGateway:
 
     def get_device_modals(self, device_modal):
         _LOGGER.debug("get_device_modals")
-        req = self._br.session.get(device_modal)
-        self._br._update_state(req)
-        content = req.content.decode()
+        content = self._get(device_modal)
         _LOGGER.debug("first and last rows of content")
         _LOGGER.debug(f"{content[:30]}")
         _LOGGER.debug(f"{content[:-30]}")
         return get_device_modal(content)
 
     def get_network_device_details(self):
-        req = self._br.session.get(f"{self._uri}/modals/device-modal.lp")
-        self._br._update_state(req)
-        content = req.content.decode()
+        content = self._get("/modals/device-modal.lp")
         return get_network_devices(content)
 
     def get_broadband_modal(self):
-        req = self._br.session.get(f"{self._uri}/modals/broadband-modal.lp")
-        self._br._update_state(req)
-        content = req.content.decode()
+        content = self._get("/modals/broadband-modal.lp")
         return get_broadband_modal(content)
 
     def get_system_info_modal(self):
@@ -148,9 +171,7 @@ class TechnicolorGateway:
             "CPU Usage",
             "Reboot Cause",
         """
-        req = self._br.session.get(f"{self._uri}/modals/system-info-modal.lp")
-        self._br._update_state(req)
-        content = req.content.decode()
+        content = self._get("/modals/system-info-modal.lp")
         return get_system_info_modal(content)
 
     def get_diagnostics_connection_modal(self):
@@ -162,17 +183,55 @@ class TechnicolorGateway:
             Server Ping'
         """
 
-        req = self._br.session.get(
-            f"{self._uri}/modals/diagnostics-connection-modal.lp"
-        )
-        self._br._update_state(req)
-        content = req.content.decode()
+        content = self._get("/modals/diagnostics-connection-modal.lp")
         return get_diagnostics_connection_modal(content)
 
+    def get_modal(self, name: str) -> dict:
+        """Fetch any ``/modals/<name>.lp`` page and return its settings as
+        ``{"settings": {label: value}, "fields": {input_name: value}}``."""
+        content = self._get(f"/modals/{name}.lp")
+        return get_modal_settings(content)
+
+    def get_internet_modal(self) -> InternetStatus:
+        return InternetStatus.from_dict(self.get_modal("internet-modal")["settings"])
+
+    def get_ethernet_modal(self) -> LanSettings:
+        """Local network (LAN IP, DHCP server) settings."""
+        return LanSettings.from_fields(self.get_modal("ethernet-modal")["fields"])
+
+    def get_firewall_modal(self) -> FirewallSettings:
+        return FirewallSettings.from_fields(self.get_modal("firewall-modal")["fields"])
+
+    def get_wireless_modal(self) -> WirelessSettings:
+        return WirelessSettings.from_fields(
+            self.get_modal("wireless-ap-modal-newEM")["fields"]
+        )
+
+    def get_wanservices_modal(self) -> WanServices:
+        """UPnP / NAT-PMP settings."""
+        return WanServices.from_fields(self.get_modal("wanservices-modal")["fields"])
+
+    def get_dmz_modal(self) -> DmzSettings:
+        return DmzSettings.from_fields(self.get_modal("dmz-modal")["fields"])
+
+    def get_parental_modal(self) -> ParentalSettings:
+        return ParentalSettings.from_fields(self.get_modal("parental-modal")["fields"])
+
+    def get_relay_modal(self) -> RelaySettings:
+        return RelaySettings.from_fields(self.get_modal("relay-modal")["fields"])
+
+    def get_l2tp_ipsec_server_modal(self) -> L2tpIpsecServerSettings:
+        return L2tpIpsecServerSettings.from_fields(
+            self.get_modal("l2tp-ipsec-server-modal")["fields"]
+        )
+
+    def get_diagnostics_network_modal(self):
+        """Per-port ethernet statistics as a list of NetworkPort."""
+        content = self._get("/modals/diagnostics-network-modal.lp")
+        return get_diagnostics_network_modal(content)
+
     def logout(self):
-        self._br.session.post(
+        self._session.post(
             f"{self._uri}/", data={"CSRFtoken": self._csrf_token, "do_signout": 1}
         )
-        self._br = RoboBrowser(
-            history=True, parser="html.parser", user_agent=USER_AGENT
-        )
+        self._session = self._new_session()
