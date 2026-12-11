@@ -5,7 +5,9 @@ This is a fork of https://github.com/shaiu/techicolorgateway with the intention 
 
 Device tested: 
 
-- Telia F1 (Technicolor EWA1330)
+- Telia F1 (Technicolor/Vantiva EWA1330, hardware GCNT-X), firmware 23.1.b (`23.1.b.0448-7241020-20260528092244`)
+
+Version 2.0 is an alpha (`2.0.0a0+hg`). It no longer depends on `robobrowser`; HTTP is done with `requests`.
 
 ### How to use it
 
@@ -31,11 +33,36 @@ Device tested:
     print(router.get_device_modal())
     print(router.get_system_info_modal())
     print(router.get_diagnostics_connection_modal())
+    print(router.get_diagnostics_network_modal())  # per-port statistics
+
+    # settings (read-only for now), returned as dataclasses
+    print(router.get_internet_modal())
+    print(router.get_ethernet_modal())   # LAN IP and DHCP server
+    print(router.get_firewall_modal())
+    print(router.get_wireless_modal())   # includes the Wi-Fi password
+    print(router.get_wanservices_modal())  # UPnP / NAT-PMP
+    print(router.get_dmz_modal())
+    print(router.get_parental_modal())
+    print(router.get_relay_modal())
+    print(router.get_l2tp_ipsec_server_modal())
+
+    # any other /modals/<name>.lp page, as {"settings": {label: value}, "fields": {input: value}}
+    print(router.get_modal("tod-modal"))
  
     router.logout()
 
 
+### Tests
+
+    pip install -r requirements.txt
+    pytest
+
+Fixtures in `tests/resources/live/` are anonymized captures from the firmware above.
+
 ## TODO
+
+[ ] Write settings (only reading is implemented)
+[ ] Parse the Time of Day (`tod-modal.lp`) table
 
 [ ] Integrate https://github.com/Ansuel/tch-nginx-gui
 [ ] Integrate http://192.168.1.1/modals/logviewer-modal.lp?process=miniupnpd
