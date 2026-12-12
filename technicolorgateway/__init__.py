@@ -17,6 +17,7 @@ from technicolorgateway.datamodels import (
     ParentalSettings,
     RelaySettings,
     WanServices,
+    WifiQrCode,
     WirelessSettings,
 )
 from technicolorgateway.modal import (
@@ -26,6 +27,7 @@ from technicolorgateway.modal import (
     get_diagnostics_connection_modal,
     get_network_devices,
     get_modal_settings,
+    get_wifi_qrcode_modal,
     get_diagnostics_network_modal,
 )
 
@@ -57,10 +59,10 @@ class TechnicolorGateway:
         )
         return session
 
-    def _get(self, path: str) -> str:
+    def _get(self, path: str, params: dict | None = None) -> str:
         """GET a path (or absolute URL) and return the decoded body."""
         url = path if path.startswith("http") else f"{self._uri}{path}"
-        return self._session.get(url).content.decode()
+        return self._session.get(url, params=params).content.decode()
 
     def srp6authenticate(self):
 
@@ -186,10 +188,10 @@ class TechnicolorGateway:
         content = self._get("/modals/diagnostics-connection-modal.lp")
         return get_diagnostics_connection_modal(content)
 
-    def get_modal(self, name: str) -> dict:
+    def get_modal(self, name: str, params: dict | None = None) -> dict:
         """Fetch any ``/modals/<name>.lp`` page and return its settings as
         ``{"settings": {label: value}, "fields": {input_name: value}}``."""
-        content = self._get(f"/modals/{name}.lp")
+        content = self._get(f"/modals/{name}.lp", params)
         return get_modal_settings(content)
 
     def get_internet_modal(self) -> InternetStatus:
@@ -197,15 +199,43 @@ class TechnicolorGateway:
 
     def get_ethernet_modal(self) -> LanSettings:
         """Local network (LAN IP, DHCP server) settings."""
-        return LanSettings.from_fields(self.get_modal("ethernet-modal")["fields"])
+        modal = self.get_modal("ethernet-modal")
+        return LanSettings.from_fields(modal["fields"], modal["settings"])
 
     def get_firewall_modal(self) -> FirewallSettings:
         return FirewallSettings.from_fields(self.get_modal("firewall-modal")["fields"])
 
-    def get_wireless_modal(self) -> WirelessSettings:
-        return WirelessSettings.from_fields(
-            self.get_modal("wireless-ap-modal-newEM")["fields"]
+    def get_wireless_modal(self, guest: bool = False) -> WirelessSettings:
+        """Wi-Fi settings for the home network, or the guest network."""
+        modal = self.get_modal(
+            "wireless-ap-modal-newEM", {"type": "guest" if guest else "home"}
         )
+        return WirelessSettings.from_fields(
+            modal["fields"], "cred3" if guest else "cred0"
+        )
+
+    def get_wifi_qrcode(self, guest: bool = False) -> WifiQrCode:
+        """The Wi-Fi join QR code for the home or guest network. Use
+        ``.to_png(path)``, ``.to_svg(path)`` or ``.terminal()`` to render it."""
+        iface = "cred3" if guest else "cred0"
+        content = self._get(
+            "/modals/wireless-qrcode-modal.lp",
+            {
+                "iface": iface,
+                "broadcastiface": iface,
+                "ispremium": "false",
+                "splitState": "0",
+                "isCompatibility": "nil",
+                "band6gOnly": "1",
+            },
+        )
+        return get_wifi_qrcode_modal(content)
+
+    def get_guest_wifi_qrcode(self) -> WifiQrCode:
+        return self.get_wifi_qrcode(guest=True)
+
+    def get_guest_wireless_modal(self) -> WirelessSettings:
+        return self.get_wireless_modal(guest=True)
 
     def get_wanservices_modal(self) -> WanServices:
         """UPnP / NAT-PMP settings."""

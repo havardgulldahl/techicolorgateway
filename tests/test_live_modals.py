@@ -25,6 +25,7 @@ from technicolorgateway.modal import (
     get_diagnostics_connection_modal,
     get_diagnostics_network_modal,
     get_modal_settings,
+    get_wifi_qrcode_modal,
     get_network_devices,
     get_system_info_modal,
 )
@@ -61,6 +62,7 @@ def test_system_info():
     assert info.mac_address == macaddress.MAC("02:00:00:00:00:01")
     assert info.memory_usage == 0.82
     assert info.cpu_usage == 0.07
+    assert info.power_saving is False
 
 
 def test_diagnostics_connection_ipv6_and_new_labels():
@@ -98,16 +100,22 @@ def test_internet_status():
     assert len(status.ipv6_dns) == 2
     assert status.lease_expires - status.lease_obtained == timedelta(minutes=20)
     assert isinstance(status.lease_obtained, datetime)
+    assert status.statistics["Errors"] == (0, 0)
+    assert status.statistics["Bytes"] == (22378732894, 271342014515)
+    assert len(status.statistics) == 7
 
 
 def test_lan_settings():
-    lan = LanSettings.from_fields(fields("ethernet-modal.lp"))
+    parsed = get_modal_settings(read("ethernet-modal.lp"))
+    lan = LanSettings.from_fields(parsed["fields"], parsed["settings"])
     assert lan.ipv4_address == ipaddress.IPv4Address("192.168.1.1")
     assert lan.subnet_mask == "255.255.255.0"
     assert lan.dhcp_state == "server"
     assert lan.dhcp_start == ipaddress.IPv4Address("192.168.1.64")
     assert lan.dhcp_end == ipaddress.IPv4Address("192.168.1.243")
     assert lan.lease_time == "1h"
+    assert lan.network_address == ipaddress.IPv4Address("192.168.1.0")
+    assert lan.ipv6_prefix == "2001:db8:0:1::2/64"
 
 
 def test_firewall_settings():
@@ -124,6 +132,18 @@ def test_wireless_settings():
     assert wifi.security_mode == "wpa2-psk"
     assert wifi.password == "testpassword123"
     assert wifi.acl_mode == "disabled"
+
+
+def test_guest_wireless_settings():
+    wifi = WirelessSettings.from_fields(
+        fields("wireless-ap-modal-newEM-guest.lp"), "cred3"
+    )
+    assert wifi.guest is True
+    assert wifi.enabled is True
+    assert wifi.ssid == "TestGuest"
+    assert wifi.password == "guestpassword123"
+    assert wifi.security_mode == "wpa2-psk"
+    assert wifi.split_ssid is None
 
 
 def test_wan_services():
@@ -214,3 +234,26 @@ def test_diagnostics_network_ports():
     assert not ports[3].connected and ports[3].speed is None
     assert ports[4].rx_errors == 37
     assert ports[5].speed is None
+
+
+def test_wifi_qrcode_modal():
+    qr = get_wifi_qrcode_modal(read("wireless-qrcode-modal-guest.lp"))
+    assert qr.payload == "WIFI:T:WPA;S:TestGuest;P:guestpassword123;H:false;;"
+    assert qr.ssid == "TestGuest"
+    assert qr.password == "guestpassword123"
+    assert qr.frequency == "2.4GHz"
+    assert qr.guest is True
+
+
+def test_wifi_qrcode_missing_data():
+    with pytest.raises(ValueError):
+        get_wifi_qrcode_modal("<html></html>")
+
+
+def test_wifi_qrcode_render(tmp_path):
+    pytest.importorskip("segno")
+    qr = get_wifi_qrcode_modal(read("wireless-qrcode-modal-guest.lp"))
+    png = tmp_path / "wifi.png"
+    qr.to_png(str(png))
+    assert png.read_bytes().startswith(b"\x89PNG")
+    assert "\n" in qr.terminal()

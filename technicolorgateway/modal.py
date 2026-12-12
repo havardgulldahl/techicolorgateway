@@ -1,7 +1,7 @@
 import json
 import logging
 import re
-from .datamodels import DiagnosticsConnection, NetworkDevice, NetworkPort, SystemInfo
+from .datamodels import DiagnosticsConnection, NetworkDevice, NetworkPort, SystemInfo, WifiQrCode
 
 
 import html2text
@@ -135,18 +135,7 @@ def get_network_devices(content):
 
 
 def get_system_info_modal(content):
-    soup = BeautifulSoup(content, "html.parser")
-    # Extract product information
-    data = {}
-    for div in soup.select("div.control-group"):
-        label = div.select_one("label.control-label")
-        span = div.select_one("span.simple-desc")
-        if label and span:
-            key = label.text.strip()
-            value = span.text.strip()
-            data[key] = value
-
-    return SystemInfo.from_dict(data)
+    return SystemInfo.from_dict(get_modal_settings(content)["settings"])
 
 
 def get_diagnostics_connection_modal(content: str) -> DiagnosticsConnection:
@@ -210,3 +199,22 @@ def get_diagnostics_network_modal(content: str) -> list[NetworkPort]:
         if "Interface" in cells:
             ports.append(NetworkPort.from_cells(cells))
     return ports
+
+
+def get_wifi_qrcode_modal(content: str) -> WifiQrCode:
+    """Parse wireless-qrcode-modal.lp, where the data is in script variables."""
+
+    def var(name):
+        match = re.search(rf'var {name} = "((?:[^"\\]|\\.)*)"', content)
+        return match.group(1) if match else None
+
+    payload = var("wlanconfstr")
+    if not payload:
+        raise ValueError("Could not find the Wi-Fi QR code data")
+    return WifiQrCode(
+        payload=payload,
+        ssid=var("ssid"),
+        password=var("password"),
+        frequency=var("freq"),
+        guest=var("currentType") == "guest",
+    )

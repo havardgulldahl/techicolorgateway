@@ -28,4 +28,5 @@ setup(
     packages=["technicolorgateway"],
     include_package_data=True,
     install_requires=["html2text", "requests", "beautifulsoup4", "lxml", "macaddress"],
+    extras_require={"qr": ["segno"]},
 )

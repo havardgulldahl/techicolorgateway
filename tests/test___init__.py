@@ -35,3 +35,16 @@ def test_get_firewall_modal_uses_session_headers():
     sent = responses.calls[0].request
     assert sent.headers["X-Requested-With"] == "XMLHttpRequest"
     assert sent.headers["Referer"] == "http://192.168.1.2:80"
+
+
+@responses.activate
+def test_get_guest_wireless_modal_requests_guest_type():
+    with open("tests/resources/live/wireless-ap-modal-newEM-guest.lp", encoding="utf-8") as file:
+        responses.add(
+            responses.GET, "http://192.168.1.2:80/modals/wireless-ap-modal-newEM.lp",
+            file.read(), status=200,
+        )
+    tech_gateway = TechnicolorGateway("192.168.1.2", 80, "admin", "aaaaaa")
+    wifi = tech_gateway.get_wireless_modal(guest=True)
+    assert responses.calls[0].request.url.endswith("?type=guest")
+    assert wifi.guest and wifi.ssid == "TestGuest"

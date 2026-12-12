@@ -5,6 +5,7 @@ import os
 import pprint
 
 from technicolorgateway import TechnicolorGateway
+from technicolorgateway.datamodels import WifiQrCode
 
 
 SECTIONS = {
@@ -16,6 +17,9 @@ SECTIONS = {
     "devices": ("Network devices", "get_network_device_details"),
     "lan": ("LAN / DHCP", "get_ethernet_modal"),
     "wifi": ("Wireless", "get_wireless_modal"),
+    "guest": ("Guest wireless", "get_guest_wireless_modal"),
+    "qr": ("Wi-Fi QR code", "get_wifi_qrcode"),
+    "guestqr": ("Guest Wi-Fi QR code", "get_guest_wifi_qrcode"),
     "firewall": ("Firewall", "get_firewall_modal"),
     "upnp": ("UPnP / NAT-PMP", "get_wanservices_modal"),
     "dmz": ("DMZ", "get_dmz_modal"),
@@ -29,7 +33,13 @@ def _show(router: TechnicolorGateway, key: str) -> None:
     title, method = SECTIONS[key]
     print(f"\n=== {title} ===")
     try:
-        pprint.pprint(getattr(router, method)(), width=100)
+        result = getattr(router, method)()
+        pprint.pprint(result, width=100)
+        if isinstance(result, WifiQrCode):
+            try:
+                print(result.terminal())
+            except ImportError as exc:
+                print(exc)
     except Exception as exc:  # keep the session going if one page fails
         print(f"Failed: {exc!r}")
 

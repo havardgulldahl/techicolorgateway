@@ -1,7 +1,7 @@
 import ipaddress
 import logging
 import re
-from dataclasses import Field, dataclass
+from dataclasses import Field, dataclass, field
 from datetime import datetime, timedelta
 
 import macaddress
@@ -142,6 +142,7 @@ class SystemInfo:
     memory_usage: float | None
     cpu_usage: float | None
     reboot_cause: str | None
+    power_saving: bool | None = None
 
     @staticmethod
     def parse_time_string(time_string: str | None) -> timedelta | None:
@@ -207,6 +208,7 @@ class SystemInfo:
             memory_usage=cls.parse_percent(data.get("Memory Usage")),
             cpu_usage=cls.parse_percent(data.get("CPU Usage")),
             reboot_cause=data.get("Reboot Cause"),
+            power_saving=_flag(data.get("PowerSaving Mode")),
         )
 
 
@@ -285,6 +287,18 @@ class InternetStatus:
     ipv6_dns: list[ipaddress.IPv6Address]
     lease_obtained: datetime | None
     lease_expires: datetime | None
+    # "DHCP statistics" (advanced view): label -> (uploaded, downloaded)
+    statistics: dict[str, tuple[int, int]] = field(default_factory=dict)
+
+    STATISTICS = (
+        "Discard Packets",
+        "Broadcast Packets",
+        "Multicast Packets",
+        "Unicast Packets",
+        "Packets",
+        "Errors",
+        "Bytes",
+    )
 
     @staticmethod
     def _dt(value: str | None) -> datetime | None:
@@ -310,6 +324,11 @@ class InternetStatus:
             ipv6_dns=addrs(ipaddress.IPv6Address, data.get("IPv6 DNS")),
             lease_obtained=cls._dt(data.get("Lease obtained")),
             lease_expires=cls._dt(data.get("Lease expires")),
+            statistics={
+                label: (int(m[0]), int(m[1]))
+                for label in cls.STATISTICS
+                if (m := re.findall(r"\d+", data.get(label, ""))) and len(m) >= 2
+            },
         )
 
 
@@ -322,10 +341,15 @@ class LanSettings:
     dhcp_start: ipaddress.IPv4Address | None
     dhcp_end: ipaddress.IPv4Address | None
     lease_time: str | None
+    network_address: ipaddress.IPv4Address | None = None
+    ipv6_prefix: str | None = None
+    ipv6_received_prefix: str | None = None
 
     @classmethod
-    def from_fields(cls, f: dict) -> "LanSettings":
-        """Create from the ``fields`` part of a parsed modal."""
+    def from_fields(cls, f: dict, settings: dict | None = None) -> "LanSettings":
+        """Create from the ``fields`` part of a parsed modal. ``settings`` (the
+        label-keyed part) adds the read-only network and prefix values."""
+        settings = settings or {}
         return cls(
             ipv4_address=_ip(ipaddress.IPv4Address, f.get("localdevIP")),
             subnet_mask=f.get("localdevmask"),
@@ -334,6 +358,9 @@ class LanSettings:
             dhcp_start=_ip(ipaddress.IPv4Address, f.get("dhcpStartAddresslan")),
             dhcp_end=_ip(ipaddress.IPv4Address, f.get("dhcpEndAddresslan")),
             lease_time=f.get("leaseTimelan"),
+            network_address=_ip(ipaddress.IPv4Address, settings.get("Network address")),
+            ipv6_prefix=settings.get("IPv6 Prefix"),
+            ipv6_received_prefix=settings.get("IPv6 Network Received Prefix"),
         )
 
 
@@ -365,17 +392,24 @@ class WirelessSettings:
     security_mode: str | None
     password: str | None
     acl_mode: str | None
+    guest: bool = False
 
     @classmethod
-    def from_fields(cls, f: dict) -> "WirelessSettings":
+    def from_fields(cls, f: dict, ap: str = "cred0") -> "WirelessSettings":
+        """Create from the ``fields`` of a parsed modal.
+
+        ``ap`` is the field suffix: ``cred0`` for the home network (2.4 GHz,
+        merged with 5 GHz unless split) and ``cred3`` for the guest network.
+        """
         return cls(
             split_ssid=_flag(f.get("split_ssid")),
-            enabled=_flag(f.get("ap_enabledcred0")),
-            ssid=f.get("ssidcred0"),
-            broadcast_ssid=_flag(f.get("ap_broadcast_ssidcred0")),
-            security_mode=f.get("securitycred0"),
-            password=f.get("wpa_pskcred0"),
-            acl_mode=f.get("acl_modecred0"),
+            enabled=_flag(f.get(f"ap_enabled{ap}")),
+            ssid=f.get(f"ssid{ap}"),
+            broadcast_ssid=_flag(f.get(f"ap_broadcast_ssid{ap}")),
+            security_mode=f.get(f"security{ap}"),
+            password=f.get(f"wpa_psk{ap}"),
+            acl_mode=f.get(f"acl_mode{ap}"),
+            guest=ap == "cred3",
         )
 
 
@@ -481,3 +515,39 @@ class NetworkPort:
             rx_errors=int(cells.get("Rx Errors") or 0),
             tx_errors=int(cells.get("Tx Errors") or 0),
         )
+
+
+@dataclass
+class WifiQrCode:
+    """Wi-Fi join QR code. The router builds it in the browser from
+    ``payload``; the image is rendered here (needs the optional ``segno``)."""
+
+    payload: str
+    ssid: str | None
+    password: str | None
+    frequency: str | None
+    guest: bool
+
+    @staticmethod
+    def _qr(payload: str):
+        try:
+            import segno
+        except ImportError as exc:
+            raise ImportError(
+                "Rendering QR codes needs segno: pip install segno"
+            ) from exc
+        return segno.make(payload, error="m")
+
+    def to_png(self, path: str, scale: int = 8) -> None:
+        self._qr(self.payload).save(path, kind="png", scale=scale, border=4)
+
+    def to_svg(self, path: str, scale: int = 8) -> None:
+        self._qr(self.payload).save(path, kind="svg", scale=scale, border=4)
+
+    def terminal(self) -> str:
+        """The QR code as text that can be scanned from a terminal."""
+        import io
+
+        out = io.StringIO()
+        self._qr(self.payload).terminal(out=out, compact=True)
+        return out.getvalue()

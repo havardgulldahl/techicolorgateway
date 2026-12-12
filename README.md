@@ -39,7 +39,12 @@ Version 2.0 is an alpha (`2.0.0a0+hg`). It no longer depends on `robobrowser`; H
     print(router.get_internet_modal())
     print(router.get_ethernet_modal())   # LAN IP and DHCP server
     print(router.get_firewall_modal())
-    print(router.get_wireless_modal())   # includes the Wi-Fi password
+    print(router.get_wireless_modal())   # home Wi-Fi, includes the password
+    print(router.get_wireless_modal(guest=True))  # guest Wi-Fi
+
+    # Wi-Fi join QR code (needs `pip install segno`)
+    qr = router.get_wifi_qrcode(guest=True)  # qr.payload is the "WIFI:T:WPA;S:...;P:...;;" string
+    qr.to_png("guest.png")   # or qr.to_svg("guest.svg"), or print(qr.terminal())
     print(router.get_wanservices_modal())  # UPnP / NAT-PMP
     print(router.get_dmz_modal())
     print(router.get_parental_modal())
