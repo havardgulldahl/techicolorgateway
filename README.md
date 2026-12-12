@@ -52,6 +52,12 @@ Version 2.0 is an alpha (`2.0.0a0+hg`). It no longer depends on `robobrowser`; H
     router.logout()
 
 
+### Interactive mode
+
+    python -m technicolorgateway --host 192.168.1.1 --user admin
+
+Prompts for the password (or reads `ROUTER_PASSWORD`) and shows a menu of everything collected. Use `--session-id <sessionID cookie>` to reuse an already logged-in session. Output includes secrets such as the Wi-Fi password.
+
 ### Tests
 
     pip install -r requirements.txt

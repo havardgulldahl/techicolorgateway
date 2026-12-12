@@ -120,7 +120,7 @@ class TestModal:
         assert isinstance(modal_dict, SystemInfo)
         assert modal_dict.product_vendor == "Technicolor"
         assert modal_dict.product_name == "Telia F1"
-        assert modal_dict.serial_number == "CP2221ADU9K"
+        assert modal_dict.serial_number == "TESTSERIAL001"
         assert modal_dict.software_version == "19.5"
         assert (
             modal_dict.uptime_since_last_reboot

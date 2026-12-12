@@ -59,7 +59,7 @@
             <div class="control-group">
                 <label class="control-label">Serial Number</label>
                 <div class="controls">
-                    <span id="Serial Number" class=" simple-desc span5">CP2221ADU9K</span>
+                    <span id="Serial Number" class=" simple-desc span5">TESTSERIAL001</span>
                 </div>
             </div>
             <div class="control-group">
